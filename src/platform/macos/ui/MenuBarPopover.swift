@@ -31,7 +31,7 @@ public func vibepollo_macos_close_menubar_popover() {
 // MARK: - Lightweight Popover Snapshot (Zero JSON Overhead, Rounded Tenths Prevent Redundant Redraws)
 
 struct MenuBarPopoverSnapshot: Equatable {
-  var locale: String = "ko"
+  var locale: String = AppLanguage.defaultRawValue
   var appRunning: Bool = false
   var streaming: Bool = false
 
@@ -65,7 +65,7 @@ struct MenuBarPopoverSnapshot: Equatable {
   init() {}
 
   init(dictionary dict: [String: Any]) {
-    self.locale = (dict["locale"] as? String) ?? "ko"
+    self.locale = (dict["locale"] as? String) ?? AppLanguage.defaultRawValue
     self.appRunning = (dict["appRunning"] as? NSNumber)?.boolValue ?? false
     self.streaming = (dict["streaming"] as? NSNumber)?.boolValue ?? false
 
@@ -467,10 +467,7 @@ struct MenuBarMinimalPopoverView: View {
       }()
       return MinimalMetricRow(
         symbol: "airplayvideo",
-        summary: l10n.pick(
-          String(format: "스트리밍: %.1f fps", liveFps),
-          String(format: "Stream: %.1f fps", liveFps)
-        ),
+        summary: l10n.pick(String(format: "스트리밍: %.1f fps", liveFps), String(format: "Stream: %.1f fps", liveFps)),
         details: [
           String(format: "%@ · %.1f Mbps", snap.deviceName, liveMbps),
           secondLine,
@@ -491,10 +488,7 @@ struct MenuBarMinimalPopoverView: View {
 
   private var encoderRow: some View {
     if snap.streaming {
-      let summary = l10n.pick(
-        "인코더: \(snap.codec) \(snap.bitDepth)-bit",
-        "Encoder: \(snap.codec) \(snap.bitDepth)-bit"
-      )
+      let summary = l10n.pick("인코더: \(snap.codec) \(snap.bitDepth)-bit", "Encoder: \(snap.codec) \(snap.bitDepth)-bit")
       var tags: [String] = []
       if snap.pipelineActive {
         tags.append(snap.zeroCopy ? "Zero-Copy" : "\(snap.captureFormat)→\(snap.encoderFormat)")

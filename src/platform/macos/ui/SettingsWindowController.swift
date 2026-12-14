@@ -56,16 +56,18 @@ struct PassiveSheetFocusAnchor: NSViewRepresentable {
 }
 
 @MainActor
-final class SettingsWindowManager: NSObject, NSWindowDelegate {
+final class SettingsWindowManager: NSObject, NSWindowDelegate, NSMenuDelegate {
   static let shared = SettingsWindowManager()
 
   private var window: NSWindow?
+  private weak var appWindowMenu: NSMenu?
+  private static let displaySectionMarkerTag = 9137
   private var focusSink: PassiveFocusTargetView?
   private var lastObservedRoute: NavigationRoute?
   private var storeCancellable: AnyCancellable?
   private var sheetObserversInstalled = false
   private var handledSheetWindows = Set<ObjectIdentifier>()
-  private var mainMenuLocaleIsKo: Bool? = nil
+  private var mainMenuLanguage: AppLanguage? = nil
 
   func openWindow(route: String?) {
     // Security guard: never open a settings window on the pre-login macOS LoginWindow screen.
@@ -278,8 +280,8 @@ final class SettingsWindowManager: NSObject, NSWindowDelegate {
 
   private func syncStandardMainMenu() {
     let l10n = HostStore.shared.l10n
-    guard mainMenuLocaleIsKo != l10n.isKo else { return }
-    mainMenuLocaleIsKo = l10n.isKo
+    guard mainMenuLanguage != l10n.language else { return }
+    mainMenuLanguage = l10n.language
 
     let mainMenu = NSMenu()
 
@@ -328,9 +330,91 @@ final class SettingsWindowManager: NSObject, NSWindowDelegate {
       action: #selector(NSWindow.performMiniaturize(_:)),
       keyEquivalent: "m"
     )
+    windowMenu.addItem(NSMenuItem.separator())
+
+    // Finder-style "Move to Display": screens are listed directly in the Window
+    // menu (no submenu), rebuilt lazily on open so hot-plug is reflected.
+    let marker = NSMenuItem.separator()
+    marker.tag = Self.displaySectionMarkerTag
+    marker.isHidden = true
+    windowMenu.addItem(marker)
+    windowMenu.delegate = self
+    self.appWindowMenu = windowMenu
+
     windowMenuItem.submenu = windowMenu
     mainMenu.addItem(windowMenuItem)
 
     NSApp.mainMenu = mainMenu
+  }
+
+  // MARK: - NSMenuDelegate (Move to Display)
+
+  nonisolated func menuNeedsUpdate(_ menu: NSMenu) {
+    MainActor.assumeIsolated {
+      rebuildDisplayItems(in: menu)
+    }
+  }
+
+  /// Replace only the section after the hidden marker with the current screen list.
+  /// Static items (Back/Forward/Minimize) stay untouched; screens are re-enumerated
+  /// on every menu open so virtual-display hot-plug is always reflected.
+  private func rebuildDisplayItems(in menu: NSMenu) {
+    guard menu === appWindowMenu,
+          let markerIndex = menu.items.firstIndex(where: { $0.tag == Self.displaySectionMarkerTag })
+    else { return }
+
+    // Drop everything after the marker (last time's screen items).
+    if menu.items.count > markerIndex + 1 {
+      for index in stride(from: menu.items.count - 1, through: markerIndex + 1, by: -1) {
+        menu.removeItem(at: index)
+      }
+    }
+
+    let l10n = HostStore.shared.l10n
+    let screens = NSScreen.screens
+    let mainScreen = NSScreen.main
+
+    if screens.isEmpty {
+      let item = NSMenuItem(
+        title: l10n.pick("사용 가능한 디스플레이 없음", "No displays available"),
+        action: nil,
+        keyEquivalent: ""
+      )
+      item.isEnabled = false
+      menu.addItem(item)
+      return
+    }
+
+    for screen in screens {
+      let suffix = screen === mainScreen
+        ? l10n.pick(" (주)", " (main)")
+        : ""
+      let item = NSMenuItem(
+        title: l10n.pick("이동", "Move to") + " \"\(screen.localizedName)\"\(suffix)",
+        action: #selector(moveWindowToScreen(_:)),
+        keyEquivalent: ""
+      )
+      item.target = self
+      item.representedObject = screen
+      item.state = (window?.screen === screen) ? .on : .off
+      menu.addItem(item)
+    }
+  }
+
+  @objc private func moveWindowToScreen(_ sender: NSMenuItem) {
+    guard let win = window else { return }
+    guard let target = sender.representedObject as? NSScreen else { return }
+
+    // Keep current size, clamp to target screen's visible frame, center there.
+    let size = NSSize(
+      width: min(win.frame.width, target.visibleFrame.width),
+      height: min(win.frame.height, target.visibleFrame.height)
+    )
+    let origin = NSPoint(
+      x: target.visibleFrame.midX - size.width / 2,
+      y: target.visibleFrame.midY - size.height / 2
+    )
+    win.setFrame(NSRect(origin: origin, size: size), display: true)
+    win.makeKeyAndOrderFront(nil)
   }
 }
