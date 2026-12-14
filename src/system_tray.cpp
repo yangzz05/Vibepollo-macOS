@@ -41,11 +41,19 @@
   #include <cstring>
   #include <cwchar>
   #include <functional>
+  #include <fstream>
   #include <mutex>
   #include <queue>
   #include <string>
   #include <thread>
+  #include <unordered_map>
   #include <utility>
+
+  #if defined(__APPLE__) || defined(__MACH__)
+    #include <CoreFoundation/CoreFoundation.h>
+    #include <limits.h>  // PATH_MAX
+    #include <nlohmann/json.hpp>
+  #endif
 
   // lib includes
   #include <boost/filesystem.hpp>
@@ -158,6 +166,57 @@ namespace system_tray {
     return loc.size() >= 2 &&
            (loc[0] == 'k' || loc[0] == 'K') &&
            (loc[1] == 'o' || loc[1] == 'O');
+  }
+
+  static bool is_macos_tray_chinese() {
+    auto read_gate = config::acquire_apply_read_gate();
+    const auto &loc = config::sunshine.locale;
+    return loc.size() >= 2 &&
+           (loc[0] == 'z' || loc[0] == 'Z') &&
+           (loc[1] == 'h' || loc[1] == 'H');
+  }
+
+  // macOS tray labels are localized from the same external pack as Swift:
+  // Contents/Resources/local/zh.json -> "trayStrings". Key = ko + 0x1f + en.
+  // Missing keys fall back to English; the map is process-lifetime so c_str() is stable.
+  static const char *tray_pick(const char *ko, const char *en) {
+    if (is_macos_tray_korean()) return ko;
+    if (!is_macos_tray_chinese()) return en;
+
+    static const std::unordered_map<std::string, std::string> tray_zh = [] {
+      std::unordered_map<std::string, std::string> table;
+      #if defined(__APPLE__) || defined(__MACH__)
+        if (auto bundle_url = CFBundleCopyResourcesDirectoryURL(CFBundleGetMainBundle())) {
+          char res_path[PATH_MAX] = {0};
+          auto ok = CFURLGetFileSystemRepresentation(
+            bundle_url, true, reinterpret_cast<UInt8 *>(res_path), sizeof(res_path));
+          CFRelease(bundle_url);
+          if (ok) {
+            std::string pack_path = std::string(res_path) + "/local/zh.json";
+            std::ifstream in(pack_path);
+            if (in.good()) {
+              try {
+                auto doc = nlohmann::json::parse(in);
+                if (doc.contains("trayStrings")) {
+                  for (auto &[key, value] : doc["trayStrings"].items()) {
+                    if (value.is_string()) table.emplace(key, value.get<std::string>());
+                  }
+                }
+              } catch (const std::exception &) {
+                // Malformed pack: fall back to English labels.
+              }
+            }
+          }
+        }
+      #endif
+      return table;
+    }();
+
+    std::string key = std::string(ko);
+    key.push_back('\x1f');
+    key.append(en);
+    auto it = tray_zh.find(key);
+    return it != tray_zh.end() ? it->second.c_str() : en;
   }
 
   static struct tray_menu scroll_inertia_submenu[] = {
@@ -634,47 +693,46 @@ namespace system_tray {
   }
 
   static void sync_macos_tray_localization() {
-    const bool ko = is_macos_tray_korean();
-    scroll_inertia_submenu[0].text = ko ? "MacBook 트랙패드" : "MacBook Trackpad";
-    scroll_inertia_submenu[1].text = ko ? "iPad 모멘텀" : "iPad Momentum";
-    scroll_inertia_submenu[2].text = ko ? "사용 안 함" : "Disabled";
+    scroll_inertia_submenu[0].text = tray_pick("MacBook 트랙패드", "MacBook Trackpad");
+    scroll_inertia_submenu[1].text = tray_pick("iPad 모멘텀", "iPad Momentum");
+    scroll_inertia_submenu[2].text = tray_pick("사용 안 함", "Disabled");
 
-    pencil_mode_submenu[0].text = ko ? "클라이언트 설정 따름 (VoidLink)" : "Follow Client (VoidLink)";
-    pencil_mode_submenu[1].text = ko ? "스크롤 및 탭 (iPad 스타일)" : "Scroll & Tap (iPad Style)";
-    pencil_mode_submenu[2].text = ko ? "드로잉 태블릿 (펜 입력)" : "Drawing Tablet (Pen Input)";
-    pencil_mode_submenu[4].text = ko ? "펜 사용 중 터치 차단" : "Reject Touch While Using Pencil";
+    pencil_mode_submenu[0].text = tray_pick("클라이언트 설정 따름 (VoidLink)", "Follow Client (VoidLink)");
+    pencil_mode_submenu[1].text = tray_pick("스크롤 및 탭 (iPad 스타일)", "Scroll & Tap (iPad Style)");
+    pencil_mode_submenu[2].text = tray_pick("드로잉 태블릿 (펜 입력)", "Drawing Tablet (Pen Input)");
+    pencil_mode_submenu[4].text = tray_pick("펜 사용 중 터치 차단", "Reject Touch While Using Pencil");
 
     for (auto *m = tray.menu; m != nullptr && m->text != nullptr; ++m) {
       if (m->cb == tray_open_ui_cb) {
-        m->text = ko ? "설정..." : "Open Vibepollo";
+        m->text = tray_pick("설정...", "Open Vibepollo");
       } else if (m->cb == tray_pair_pin_cb) {
-        m->text = ko ? "기기 페어링 (PIN)..." : "Pair Device (PIN)...";
+        m->text = tray_pick("기기 페어링 (PIN)...", "Pair Device (PIN)...");
       } else if (m->cb == tray_force_stop_cb) {
         if (!s_last_playing_app.empty()) {
           snprintf(
             s_force_close_msg,
             sizeof(s_force_close_msg),
-            ko ? "[%s] 강제 종료" : "Force close [%s]",
+            tray_pick("[%s] 강제 종료", "Force close [%s]"),
             s_last_playing_app.c_str()
           );
           m->text = s_force_close_msg;
         } else {
-          m->text = ko ? "실행 중인 앱 강제 종료" : TRAY_MSG_NO_APP_RUNNING;
+          m->text = tray_pick("실행 중인 앱 강제 종료", TRAY_MSG_NO_APP_RUNNING);
         }
       } else if (m->cb == tray_check_update_cb) {
-        m->text = ko ? "업데이트 확인…" : "Check for Updates…";
+        m->text = tray_pick("업데이트 확인…", "Check for Updates…");
       } else if (m->submenu == scroll_inertia_submenu) {
-        m->text = ko ? "스크롤 관성" : "Scroll Inertia";
+        m->text = tray_pick("스크롤 관성", "Scroll Inertia");
       } else if (m->submenu == pencil_mode_submenu) {
         m->text = "Apple Pencil";
       } else if (m->cb == tray_open_at_login_cb) {
-        m->text = ko ? "로그인 시 열기" : "Open at Login";
+        m->text = tray_pick("로그인 시 열기", "Open at Login");
       } else if (m->cb == tray_allow_login_screen_cb) {
-        m->text = ko ? "로그인 화면에서 허용" : "Allow on Login Screen";
+        m->text = tray_pick("로그인 화면에서 허용", "Allow on Login Screen");
       } else if (m->cb == tray_restart_cb) {
-        m->text = ko ? "재시작" : "Restart";
+        m->text = tray_pick("재시작", "Restart");
       } else if (m->cb == tray_quit_cb) {
-        m->text = ko ? "종료" : "Quit";
+        m->text = tray_pick("종료", "Quit");
       }
     }
   }
@@ -698,7 +756,7 @@ namespace system_tray {
       snprintf(
         s_force_close_msg,
         std::size(s_force_close_msg),
-        is_macos_tray_korean() ? "[%s] 강제 종료" : "Force close [%s]",
+        tray_pick("[%s] 강제 종료", "Force close [%s]"),
         app_name.c_str()
       );
   #else
