@@ -1,0 +1,3 @@
+/* Simplified Chinese bundle localization marker.
+   Presence of this .lproj makes AppKit localize injected standard menu items
+   (Undo/Redo/Start Dictation/Emoji & Symbols) to the user's system language. */

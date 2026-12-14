@@ -57,15 +57,121 @@ enum NavigationRoute: Equatable, Hashable {
   }
 }
 
-struct L10n {
-  let isKo: Bool
+// 单一语言数据源：语言枚举 + 外置语言包消费。
+// 顺序即界面语言菜单顺序 —— 简体中文排第一且为默认。
+enum AppLanguage: String, CaseIterable, Identifiable {
+  case zh = "zh"
+  case ko = "ko"
+  case en = "en"
 
-  init(locale: String) {
-    self.isKo = locale.lowercased().hasPrefix("ko")
+  var id: String { rawValue }
+
+  var displayName: String {
+    switch self {
+    case .zh: return "简体中文"
+    case .ko: return "한국어"
+    case .en: return "English"
+    }
   }
 
+  static let defaultLanguage: AppLanguage = .zh
+  static let defaultRawValue: String = defaultLanguage.rawValue
+
+  init(locale raw: String?) {
+    let value = (raw ?? "").lowercased()
+    if value.hasPrefix("ko") { self = .ko }
+    else if value.hasPrefix("en") { self = .en }
+    else if value.hasPrefix("zh") { self = .zh }
+    else { self = .defaultLanguage }
+  }
+}
+
+// 外置语言包：Contents/Resources/local/<lang>.json。
+// 加新语言 = 丢一份 json + 在 AppLanguage 加一个 case（枚举是编译期的，无法运行时扫描目录）。
+// 缺 key 一律回退英文原文，保证上游新增文案在未翻译时仍可读、不崩。
+private struct LanguagePack: Decodable {
+  let strings: [String: String]
+  /// 配置 key -> 中文显示名。缺省时为空，行为退回原始 key。
+  let overrideNames: [String: String]?
+  let sectionKeywords: [String: [String]]
+}
+
+private enum LanguagePackStore {
+  static let separator: Character = "\u{1f}"
+  static var cache: [String: LanguagePack] = [:]
+  static var overrideReverseCache: [String: [String: String]] = [:]
+
+  static func load(_ lang: String) -> LanguagePack? {
+    if let cached = cache[lang] { return cached }
+    guard let url = Bundle.main.url(
+      forResource: lang, withExtension: "json", subdirectory: "local"
+    ) else { return nil }
+    guard let data = try? Data(contentsOf: url),
+          let pack = try? JSONDecoder().decode(LanguagePack.self, from: data)
+    else { return nil }
+    cache[lang] = pack
+    return pack
+  }
+
+  static func lookup(_ ko: String, _ en: String, lang: String) -> String? {
+    guard let pack = load(lang) else { return nil }
+    return pack.strings[ko + String(separator) + en]
+  }
+
+  static func keywords(_ section: String, lang: String) -> [String]? {
+    guard let pack = load(lang) else { return nil }
+    return pack.sectionKeywords[section]
+  }
+
+  static func overrideName(_ key: String, lang: String) -> String? {
+    guard let pack = load(lang) else { return nil }
+    return pack.overrideNames?[key]
+  }
+
+  /// 中文显示名 -> 原始配置 key。仅整串精确匹配才反解，输入中间态原样保留。
+  static func canonicalOverrideKey(_ display: String, lang: String) -> String? {
+    guard let pack = load(lang), let names = pack.overrideNames else { return nil }
+    if overrideReverseCache[lang] == nil {
+      var reverse: [String: String] = [:]
+      for (key, name) in names { reverse[name] = key }
+      overrideReverseCache[lang] = reverse
+    }
+    return overrideReverseCache[lang]?[display]
+  }
+}
+
+struct L10n {
+  let language: AppLanguage
+  var isKo: Bool { language == .ko }
+
+  init(locale: String) {
+    self.language = AppLanguage(locale: locale)
+  }
+
+  init(language: AppLanguage) {
+    self.language = language
+  }
+
+  // 两参，与上游完全一致；中文不内联，查外置包。
   func pick(_ ko: String, _ en: String) -> String {
-    isKo ? ko : en
+    switch language {
+    case .ko: return ko
+    case .en: return en
+    case .zh: return LanguagePackStore.lookup(ko, en, lang: "zh") ?? en
+    }
+  }
+
+  /// 配置 key 的显示名：中文用别名，其余语言与未收录的 key 一律原样。
+  /// 只影响界面显示，不参与落盘。
+  func overrideName(_ key: String) -> String {
+    guard language == .zh else { return key }
+    return LanguagePackStore.overrideName(key, lang: "zh") ?? key
+  }
+
+  /// 手填输入框的显示名 -> 落盘 key。未整串命中别名时保持用户输入。
+  func canonicalOverrideKey(_ display: String) -> String {
+    guard language == .zh else { return display }
+    return LanguagePackStore.canonicalOverrideKey(display, lang: "zh") ?? display
   }
 
   func sectionTitle(_ section: SidebarSection) -> String {
@@ -81,6 +187,20 @@ struct L10n {
   }
 
   func sectionKeywords(_ section: SidebarSection) -> [String] {
+    // 中文关键词从外置包读；ko/en 沿用上游内联数组。
+    let key: String
+    switch section {
+    case .general: key = "general"
+    case .display: key = "display"
+    case .video: key = "video"
+    case .inputAudio: key = "inputAudio"
+    case .networkSystem: key = "networkSystem"
+    case .devices: key = "devices"
+    case .apps: key = "apps"
+    }
+    if language == .zh, let fromPack = LanguagePackStore.keywords(key, lang: "zh") {
+      return fromPack
+    }
     switch section {
     case .general:
       return ["일반", "언어", "한국어", "호스트", "이름", "로그인", "시동", "권한", "화면 기록", "손쉬운 사용", "원격 입력", "소프트웨어 업데이트", "자동 업데이트", "베타 업데이트", "버전", "업데이트", "재시작", "자동화", "준비 명령어", "상태 명령어", "서버 명령어", "포커스", "인증서", "경로", "프리릴리스", "general", "language", "login", "permission", "accessibility", "screen", "software update", "automatic updates", "beta updates", "version", "update", "automation", "focus", "cert"]

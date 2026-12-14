@@ -18,6 +18,16 @@
   <string>@PROJECT_VERSION_NUMERIC@</string>
   <key>CFBundleIconFile</key>
   <string>vibepollo.icns</string>
+  <!-- Declare in-app localizations so AppKit localizes its injected standard menu
+       items (Undo/Redo/Start Dictation/Emoji & Symbols) to the system language. -->
+  <key>CFBundleDevelopmentRegion</key>
+  <string>zh-Hans</string>
+  <key>CFBundleLocalizations</key>
+  <array>
+    <string>zh-Hans</string>
+    <string>en</string>
+    <string>ko</string>
+  </array>
   <key>LSApplicationCategoryType</key>
   <string>public.app-category.utilities</string>
   <key>LSUIElement</key>

@@ -77,3 +77,8 @@ AGENTS.md
 test_sunshine.log
 vibeshine_state.json
 .claude/
+
+# Local build artifacts and exported patch sets (not source)
+/.local-deps/
+/patches/
+.DS_Store

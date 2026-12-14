@@ -42,6 +42,14 @@ else()
             DESTINATION "${MAC_BUNDLE_RESOURCES}"
             COMPONENT Runtime)
 
+    # Bundle .lproj markers so AppKit localizes its injected standard menu items
+    # (Undo/Redo/Start Dictation/Emoji & Symbols) to the system language.
+    install(DIRECTORY "${SUNSHINE_SOURCE_ASSETS_DIR}/macos/localizations/"
+            DESTINATION "${MAC_BUNDLE_RESOURCES}"
+            COMPONENT Runtime
+            PATTERN ".DS_Store" EXCLUDE
+            PATTERN "._*" EXCLUDE)
+
     install(FILES "${APPLE_LAUNCH_AGENT_FILE}"
             DESTINATION "${MAC_BUNDLE_CONTENTS}/Library/LaunchAgents"
             COMPONENT Runtime)

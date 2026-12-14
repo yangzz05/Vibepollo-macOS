@@ -709,7 +709,7 @@ namespace config {
     true,  // enable_pairing
     true,  // enable_discovery
     false,  // envvar_compatibility_mode
-    "en",  // locale
+    "zh",  // locale (default: Simplified Chinese)
     default_min_log_level(),  // min_log_level
     0,  // flags
     (platf::appdata() / default_config_filename).string(),  // config file
@@ -1665,7 +1665,9 @@ namespace config {
         video.dd.virtual_display_scale_percent = value;
       } else {
         BOOST_LOG(warning) << "Ignoring unsupported virtual display scale " << value
-                           << "%; use -1 (recommended), 0, 100, 125, 150, 175, 200, 225, 250, 300, 350, 400, 450, or 500.";
+                           << "%; use -1 (recommended), 0, or a custom percentage from "
+                           << virtual_display_scale::min_custom_percentage << " to "
+                           << virtual_display_scale::max_custom_percentage << ".";
       }
     }
     bool_f(vars, "vulkan_hdr_layer", video.dd.vulkan_hdr_layer);
