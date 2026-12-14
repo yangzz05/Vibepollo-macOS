@@ -52,9 +52,16 @@ namespace virtual_display_scale {
     return closest;
   }
 
+  /** Custom scales are clamped to this inclusive range by the UI and accepted here. */
+  inline constexpr int min_custom_percentage = 50;
+  inline constexpr int max_custom_percentage = 500;
+
+  /** Accept automatic (-1), preserve (0), any preset, or an arbitrary custom percentage in range. */
   inline bool supported_config_value(const int configured_percent) {
-    return configured_percent == -1 || configured_percent == 0 ||
-           std::ranges::find(supported_percentages, configured_percent) != supported_percentages.end();
+    if (configured_percent == -1 || configured_percent == 0) {
+      return true;
+    }
+    return configured_percent >= min_custom_percentage && configured_percent <= max_custom_percentage;
   }
 
   /**
