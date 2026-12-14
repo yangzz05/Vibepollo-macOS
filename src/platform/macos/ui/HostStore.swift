@@ -473,7 +473,7 @@ final class HostStore: ObservableObject {
     }
 
     var next = HostSettingsState()
-    next.locale = s("locale", "ko")
+    next.locale = s("locale", AppLanguage.defaultRawValue)
     next.sunshineName = s("sunshineName")
     next.minLogLevel = i("minLogLevel", 2)
     next.opensAtLogin = b("opensAtLogin", false)

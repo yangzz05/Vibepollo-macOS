@@ -955,7 +955,19 @@ extern "C" void vibepollo_register_macos_native_ui(void) {
   // Display & Remote Monitor
   out["virtualDisplayMode"] = virtual_display_mode_string(config::video.virtual_display_mode);
   out["virtualDisplayLayout"] = virtual_display_layout_string(config::video.virtual_display_layout);
-  out["virtualDisplayScale"] = config::video.dd.virtual_display_scale_percent;
+  // Report the on-disk baseline, not the effective value: a connected device's
+  // config-overrides can temporarily change the effective scale, which should
+  // not make the global settings page appear to have been modified.
+  const auto scale_file_it = file_vars.find("dd_virtual_display_scale");
+  int file_virtual_display_scale = -1;  // -1 = automatic when absent
+  if (scale_file_it != file_vars.end()) {
+    try {
+      file_virtual_display_scale = std::stoi(scale_file_it->second);
+    } catch (const std::exception &) {
+      // Keep automatic for a malformed value in the config file.
+    }
+  }
+  out["virtualDisplayScale"] = file_virtual_display_scale;
   out["keepDisplayWhilePaused"] = config::video.virtual_display_keep_while_paused;
   out["pausedDisplayTimeoutSecs"] = config::video.dd.paused_virtual_display_timeout_secs;
   out["hdrRequestOverride"] = hdr_request_override_string(config::video.dd.hdr_request_override);

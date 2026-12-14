@@ -170,10 +170,7 @@ struct RestartRequiredSection: View {
           .font(.system(size: 13, weight: .semibold))
           .foregroundStyle(.secondary)
         Text(
-          l10n.pick(
-            "변경한 설정을 적용하려면 Vibepollo 재시작이 필요합니다.",
-            "Restart Vibepollo to apply the updated settings."
-          )
+          l10n.pick("변경한 설정을 적용하려면 Vibepollo 재시작이 필요합니다.", "Restart Vibepollo to apply the updated settings.")
         )
         .font(.system(size: 12))
         .foregroundStyle(.secondary)
@@ -352,7 +349,7 @@ struct ConfigOverridesSheet: View {
           HStack(spacing: 10) {
             Picker(l10n.pick("항목 선택", "Setting Key"), selection: $selectedPresetKey) {
               ForEach(OverrideableSettingCatalog.keys, id: \.self) { k in
-                Text(k).tag(k)
+                Text(l10n.overrideName(k)).tag(k)
               }
             }
             .frame(maxWidth: .infinity)
@@ -376,10 +373,14 @@ struct ConfigOverridesSheet: View {
                 TextField(
                   "",
                   text: Binding(
-                    get: { rows.first(where: { $0.id == rowID })?.key ?? "" },
+                    get: {
+                      let key = rows.first(where: { $0.id == rowID })?.key ?? ""
+                      return l10n.overrideName(key)
+                    },
                     set: { nextVal in
                       if let idx = rows.firstIndex(where: { $0.id == rowID }) {
-                        rows[idx].key = nextVal
+                        // 整串命中中文别名时存回原始 key；自填的任意 key 原样保留。
+                        rows[idx].key = l10n.canonicalOverrideKey(nextVal)
                       }
                     }
                   ),
@@ -428,7 +429,7 @@ struct ConfigOverridesSheet: View {
             NSApp.keyWindow?.makeFirstResponder(nil)
             var map: [String: String] = [:]
             for r in rows {
-              let k = r.key.trimmingCharacters(in: .whitespacesAndNewlines)
+              let k = l10n.canonicalOverrideKey(r.key.trimmingCharacters(in: .whitespacesAndNewlines))
               let v = r.value.trimmingCharacters(in: .whitespacesAndNewlines)
               if !k.isEmpty && !v.isEmpty {
                 map[k] = v

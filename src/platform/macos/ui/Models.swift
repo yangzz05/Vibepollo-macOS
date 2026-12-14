@@ -102,7 +102,7 @@ struct DashboardSnapshot: Codable, Equatable {
   static let empty = DashboardSnapshot(
     version: "",
     hostName: "",
-    locale: "ko",
+    locale: AppLanguage.defaultRawValue,
     virtualDisplayMode: "per_client",
     pairedCount: 0,
     appRunning: false,
@@ -389,7 +389,7 @@ struct StreamAppItem: Codable, Identifiable, Equatable {
 
 struct HostSettingsState: Equatable {
   // General, Identity, Automation & Files
-  var locale: String = "ko"
+  var locale: String = AppLanguage.defaultRawValue
   var sunshineName: String = ""
   var minLogLevel: Int = 2
   var opensAtLogin: Bool = false

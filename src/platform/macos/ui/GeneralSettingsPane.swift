@@ -62,15 +62,16 @@ struct GeneralSettingsPane: View {
         Picker(
           l10n.pick("언어 (Language)", "Language"),
           selection: Binding(
-            get: { store.settings.locale.hasPrefix("ko") ? "ko" : "en" },
+            get: { AppLanguage(locale: store.settings.locale).rawValue },
             set: { v in
               store.settings.locale = v
               store.patchSettings(["locale": v])
             }
           )
         ) {
-          Text("한국어").tag("ko")
-          Text("English").tag("en")
+          ForEach(AppLanguage.allCases) { language in
+            Text(language.displayName).tag(language.rawValue)
+          }
         }
 
         LabeledContent(l10n.pick("호스트 이름", "Host Name")) {
@@ -213,10 +214,7 @@ struct GeneralSettingsPane: View {
         } label: {
           SettingsRowLabel(
             title: l10n.pick("Vibepollo 재시작", "Restart Vibepollo"),
-            subtitle: l10n.pick(
-              "현재 버전 \(currentDisplayVersion)",
-              "Version \(currentDisplayVersion)"
-            )
+            subtitle: l10n.pick("현재 버전 \(currentDisplayVersion)", "Version \(currentDisplayVersion)")
           )
         }
       }
@@ -244,10 +242,7 @@ struct GeneralSettingsPane: View {
 
   private var softwareUpdateRowSubtitle: String {
     if store.dashboard.updateAvailable && !store.dashboard.availableUpdateVersion.isEmpty {
-      return l10n.pick(
-        "Vibepollo \(store.dashboard.availableUpdateVersion) 업데이트 사용 가능",
-        "Vibepollo \(store.dashboard.availableUpdateVersion) Update Available"
-      )
+      return l10n.pick("Vibepollo \(store.dashboard.availableUpdateVersion) 업데이트 사용 가능", "Vibepollo \(store.dashboard.availableUpdateVersion) Update Available")
     }
     return "Vibepollo \(currentDisplayVersion)"
   }
