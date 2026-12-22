@@ -1,8 +1,9 @@
 {
   "_meta": {
-    "desc": "Vibepollo 外置中文语言包。key = 韩文原文 + U+001F + 英文原文。strings 供 Swift，trayStrings 供 C++ 托盘，分表避免同 key 异译。",
+    "desc": "Vibepollo 外置中文语言包。key = 韩文原文 + U+001F + 英文原文。strings 供 Swift，trayStrings 供 C++ 托盘，controlStrings 供 Moonlight 控制条目与流程提示（key = 英文原文），分表避免同 key 异译。",
     "swift": 466,
     "tray": 16,
+    "control": 22,
     "interpolated": 16,
     "keywordsGroups": 7
   },
@@ -811,5 +812,29 @@
       "同步",
       "覆盖"
     ]
+  },
+  "controlStrings": {
+    "Resume": "继续串流",
+    "Disconnect Monitor": "断开远程显示器",
+    "Disconnect Input": "断开远程输入",
+    "Terminate": "结束串流",
+    "Remote Monitor": "远程显示器",
+    "Remote Input": "远程输入",
+    "Restart Vibepollo": "重启 Vibepollo",
+    "Remote Monitor disconnected successfully.": "已断开远程显示器。",
+    "Remote Input disconnected successfully.": "已断开远程输入。",
+    "Active stream terminated. Remote Monitor and Remote Input remain connected.": "已结束当前串流，远程显示器与远程输入仍保持连接。",
+    "Vibepollo is restarting. The host will be available again shortly.": "Vibepollo 正在重启，主机很快将恢复可用。",
+    "This will close the active stream but leave Remote Monitor and Remote Input connected. Launch Terminate again within 60 seconds to confirm this was intentional.": "这将结束当前串流，但保持远程显示器与远程输入连接。请在 60 秒内再次点击「结束串流」以确认。",
+    "This will restart Vibepollo and end any active stream. Launch Restart Vibepollo again within 60 seconds to confirm this was intentional.": "这将重启 Vibepollo 并结束当前串流。请在 60 秒内再次点击「重启 Vibepollo」以确认。",
+    "An app is already running. Launch this app again within 60 seconds to confirm that you want to close it.": "已有应用在运行。请在 60 秒内再次点击此应用以确认关闭它。",
+    "This system application has been removed": "该内置控制应用已被移除",
+    "Remote session action conflicts with this client's current session state": "当前客户端会话状态不允许此操作",
+    "Remote session generation is no longer owned by this caller": "该远程会话已不属于当前客户端",
+    "Remote Monitor display release is retained for retry": "远程显示器释放已保留，请重试",
+    "No running game or retained Remote Monitor belongs to this caller": "当前客户端没有运行中的游戏或保留的远程显示器",
+    "Unsupported remote session control": "不支持的远程会话控制",
+    "Disconnect Monitor before selecting a different Remote Monitor profile": "请先断开远程显示器，再选择其他远程显示器配置",
+    "Remote Input or Remote Monitor is active; launch Terminate before starting a different app": "远程输入或远程显示器仍处于连接状态；请先点击「结束串流」再启动其他应用"
   }
 }

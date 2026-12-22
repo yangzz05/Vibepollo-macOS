@@ -61,6 +61,7 @@
 #include "tls_client_identity_native.h"
 #include "hdr_request_policy.h"
 #include "jthread.h"
+#include "localization_pack.h"
 #include "logging.h"
 #include "network.h"
 #include "nvhttp.h"
@@ -4912,7 +4913,11 @@ namespace nvhttp {
             return candidate->uuid == entry.uuid;
           });
 
-          std::string app_name = entry.title;
+          const auto control = remote_session::identify(entry.id, entry.uuid);
+          const bool is_control_tile = entry.synthetic &&
+            control != remote_session::control_e::none &&
+            control != remote_session::control_e::running_game;
+          std::string app_name = is_control_tile ? control_i18n::localized(entry.title) : std::string {entry.title};
           if (enable_legacy_ordering && bits > 0) {
             app_name = zwpad::pad_for_ordering(app_name, bits, i);
           }
@@ -5140,7 +5145,7 @@ namespace nvhttp {
           tree.put("root.resume", 0);
           tree.put("root.gamesession", 0);
           tree.put("root.<xmlattr>.status_code", 404);
-          tree.put("root.<xmlattr>.status_message", "This system application has been removed");
+          tree.put("root.<xmlattr>.status_message", control_i18n::localized("This system application has been removed"));
           return;
         }
         const auto decision = remote_session::dispatch(caller, game, owner, synthetic_control);
@@ -5150,7 +5155,7 @@ namespace nvhttp {
           // above. A denial here is a state/role conflict, not an authorization
           // failure, so do not show Moonlight a false permission error.
           tree.put("root.<xmlattr>.status_code", 409);
-          tree.put("root.<xmlattr>.status_message", "Remote session action conflicts with this client's current session state");
+          tree.put("root.<xmlattr>.status_message", control_i18n::localized("Remote session action conflicts with this client's current session state"));
           return;
         }
         remote_session::clear_app_replacement_confirmation(request_client_identity.uuid);
@@ -5161,7 +5166,7 @@ namespace nvhttp {
             tree.put("root.resume", 0);
             tree.put("root.gamesession", 0);
             tree.put("root.<xmlattr>.status_code", 410);
-            tree.put("root.<xmlattr>.status_message", std::string {remote_session::restart_confirmation_message()});
+            tree.put("root.<xmlattr>.status_message", control_i18n::localized(remote_session::restart_confirmation_message()));
             return;
           }
           BOOST_LOG(info) << "Restart Vibepollo confirmation accepted for client " << request_client_identity.uuid << ".";
@@ -5169,7 +5174,7 @@ namespace nvhttp {
           tree.put("root.resume", 0);
           tree.put("root.gamesession", 0);
           tree.put("root.<xmlattr>.status_code", completion.status_code);
-          tree.put("root.<xmlattr>.status_message", std::string {completion.status_message});
+          tree.put("root.<xmlattr>.status_message", control_i18n::localized(completion.status_message));
           schedule_host_restart();
           return;
         }
@@ -5195,7 +5200,7 @@ namespace nvhttp {
               tree.put("root.resume", 0);
               tree.put("root.gamesession", 0);
               tree.put("root.<xmlattr>.status_code", 410);
-              tree.put("root.<xmlattr>.status_message", std::string {remote_session::termination_confirmation_message()});
+              tree.put("root.<xmlattr>.status_message", control_i18n::localized(remote_session::termination_confirmation_message()));
               return;
             }
             if (dispatch::include_request_identity_log_fields(trace_id)) {
@@ -5225,7 +5230,7 @@ namespace nvhttp {
           }
           const auto completion = *remote_session::successful_control_completion(synthetic_control);
           tree.put("root.<xmlattr>.status_code", completion.status_code);
-          tree.put("root.<xmlattr>.status_message", std::string {completion.status_message});
+          tree.put("root.<xmlattr>.status_message", control_i18n::localized(completion.status_message));
           return;
         }
 
@@ -5236,7 +5241,7 @@ namespace nvhttp {
             tree.put("root.resume", 0);
             tree.put("root.gamesession", 0);
             tree.put("root.<xmlattr>.status_code", completion.status_code);
-            tree.put("root.<xmlattr>.status_message", std::string {completion.status_message});
+            tree.put("root.<xmlattr>.status_message", control_i18n::localized(completion.status_message));
             return;
           }
           const auto role = synthetic_control == remote_session::control_e::disconnect_input ?
@@ -5246,7 +5251,7 @@ namespace nvhttp {
           if (!generation) {
             tree.put("root.resume", 0);
             tree.put("root.<xmlattr>.status_code", 409);
-            tree.put("root.<xmlattr>.status_message", "Remote session generation is no longer owned by this caller");
+            tree.put("root.<xmlattr>.status_message", control_i18n::localized("Remote session generation is no longer owned by this caller"));
             return;
           }
           (void) rtsp_stream::disconnect_remote_role_session(
@@ -5264,7 +5269,7 @@ namespace nvhttp {
               tree.put("root.resume", 0);
               tree.put("root.gamesession", 0);
               tree.put("root.<xmlattr>.status_code", 503);
-              tree.put("root.<xmlattr>.status_message", "Remote Monitor display release is retained for retry");
+              tree.put("root.<xmlattr>.status_message", control_i18n::localized("Remote Monitor display release is retained for retry"));
               return;
             }
           }
@@ -5277,7 +5282,7 @@ namespace nvhttp {
           const auto completion = *remote_session::successful_control_completion(synthetic_control);
           tree.put("root.resume", 0);
           tree.put("root.<xmlattr>.status_code", completion.status_code);
-          tree.put("root.<xmlattr>.status_message", std::string {completion.status_message});
+          tree.put("root.<xmlattr>.status_message", control_i18n::localized(completion.status_message));
           tree.put("root.gamesession", 0);
           return;
         }
@@ -5293,7 +5298,7 @@ namespace nvhttp {
               !remote_owner_generation(request_client_identity.uuid, remote_session::role_e::monitor)) {
             tree.put("root.resume", 0);
             tree.put("root.<xmlattr>.status_code", 404);
-            tree.put("root.<xmlattr>.status_message", "No running game or retained Remote Monitor belongs to this caller");
+            tree.put("root.<xmlattr>.status_message", control_i18n::localized("No running game or retained Remote Monitor belongs to this caller"));
             return;
           }
         }
@@ -5304,7 +5309,7 @@ namespace nvhttp {
             synthetic_control != remote_session::control_e::running_game) {
           tree.put("root.resume", 0);
           tree.put("root.<xmlattr>.status_code", 400);
-          tree.put("root.<xmlattr>.status_message", "Unsupported remote session control");
+          tree.put("root.<xmlattr>.status_message", control_i18n::localized("Unsupported remote session control"));
           return;
         }
 
@@ -5349,7 +5354,7 @@ namespace nvhttp {
           if (!monitor_profile) {
             tree.put("root.resume", 0);
             tree.put("root.<xmlattr>.status_code", 409);
-            tree.put("root.<xmlattr>.status_message", "Disconnect Monitor before selecting a different Remote Monitor profile");
+            tree.put("root.<xmlattr>.status_message", control_i18n::localized("Disconnect Monitor before selecting a different Remote Monitor profile"));
             return;
           }
         }
@@ -5678,7 +5683,7 @@ launch_session->exact_target_hold.reset();
             remote_session::clear_app_replacement_confirmation(request_client_identity.uuid);
             tree.put("root.resume", 0);
             tree.put("root.<xmlattr>.status_code", 409);
-            tree.put("root.<xmlattr>.status_message", "Remote Input or Remote Monitor is active; launch Terminate before starting a different app");
+            tree.put("root.<xmlattr>.status_message", control_i18n::localized("Remote Input or Remote Monitor is active; launch Terminate before starting a different app"));
             return;
           }
           if (!requested_app || appid <= 0) {
@@ -5704,7 +5709,7 @@ launch_session->exact_target_hold.reset();
               tree.put("root.resume", 0);
               tree.put("root.gamesession", 0);
               tree.put("root.<xmlattr>.status_code", 410);
-              tree.put("root.<xmlattr>.status_message", std::string {remote_session::app_replacement_confirmation_message()});
+              tree.put("root.<xmlattr>.status_message", control_i18n::localized(remote_session::app_replacement_confirmation_message()));
               return;
             }
             if (dispatch::include_request_identity_log_fields(trace_id)) {
