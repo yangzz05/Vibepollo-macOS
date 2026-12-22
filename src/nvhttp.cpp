@@ -3190,6 +3190,21 @@ namespace nvhttp {
       session.virtual_display_preparation_override = preparation.virtual_override;
     }
 
+    // The /launch response is written by util::fail_guard when the handler
+    // returns. Defer the actual host restart so the 410 completion response
+    // reaches Moonlight before shutdown begins; otherwise the client waits for
+    // a nonexistent RTSP session and may reconnect into a stream.
+    void schedule_host_restart() {
+      static std::atomic<bool> restart_scheduled {false};
+      if (restart_scheduled.exchange(true, std::memory_order_acq_rel)) return;
+      std::thread {[]() {
+        std::this_thread::sleep_for(std::chrono::milliseconds {400});
+        BOOST_LOG(info) << "Restart Vibepollo control: restarting host after 410 completion response."sv;
+        proc::proc.terminate(false, true);
+        platf::restart();
+      }}.detach();
+    }
+
     bool system_remote_app_removed(remote_session::control_e control) {
     if (control != remote_session::control_e::input && control != remote_session::control_e::monitor) return false;
     try {
@@ -5139,6 +5154,25 @@ namespace nvhttp {
           return;
         }
         remote_session::clear_app_replacement_confirmation(request_client_identity.uuid);
+        if (synthetic_control == remote_session::control_e::restart) {
+          const auto confirmation = remote_session::arm_or_confirm_restart(request_client_identity.uuid);
+          if (confirmation == remote_session::restart_confirmation_e::prompt) {
+            BOOST_LOG(info) << "Restart Vibepollo confirmation armed for client " << request_client_identity.uuid << ".";
+            tree.put("root.resume", 0);
+            tree.put("root.gamesession", 0);
+            tree.put("root.<xmlattr>.status_code", 410);
+            tree.put("root.<xmlattr>.status_message", std::string {remote_session::restart_confirmation_message()});
+            return;
+          }
+          BOOST_LOG(info) << "Restart Vibepollo confirmation accepted for client " << request_client_identity.uuid << ".";
+          const auto completion = *remote_session::successful_control_completion(synthetic_control);
+          tree.put("root.resume", 0);
+          tree.put("root.gamesession", 0);
+          tree.put("root.<xmlattr>.status_code", completion.status_code);
+          tree.put("root.<xmlattr>.status_message", std::string {completion.status_message});
+          schedule_host_restart();
+          return;
+        }
         if (decision.resume && decision.resume_role == remote_session::role_e::game && current_appid > 0) {
           g.disable();
           resume(host_audio, std::move(response), std::move(request), current_appid, true, true, trace_id);
@@ -7761,7 +7795,8 @@ launch_session->exact_target_hold.reset();
         const bool teardown_control =
           control == remote_session::control_e::disconnect_monitor ||
           control == remote_session::control_e::disconnect_input ||
-          control == remote_session::control_e::terminate;
+          control == remote_session::control_e::terminate ||
+          control == remote_session::control_e::restart;
         if (teardown_control) {
           // Role/game teardown joins stream workers, which acquire this same
           // gate during their final cleanup. Let the teardown path acquire

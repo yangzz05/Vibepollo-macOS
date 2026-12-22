@@ -2458,21 +2458,24 @@ namespace platf {
       posix_spawn_file_actions_destroy(&actions);
       posix_spawnattr_destroy(&attr);
     }
-  }  // namespace
 
-  void restart_on_exit() {
-    char executable[2048];
-    uint32_t size = sizeof(executable);
-    if (_NSGetExecutablePath(executable, &size) < 0) {
-      BOOST_LOG(fatal) << "NSGetExecutablePath() failed (required buffer size: "sv << size << ')';
-      return;
-    }
-
-    // In normal user Aqua sessions, re-executing in place via POSIX_SPAWN_SETEXEC keeps the
-    // same PID without a NOTE_EXIT event, leaving WindowServer / ControlCenter with a stale
-    // blank NSStatusItem slot. Wait for full process exit in a detached --macos-relaunch
-    // helper instead, falling back to in-place exec for LoginWindow or spawn failure.
-    if (!is_loginwindow_session()) {
+    // Arm the out-of-process relaunch helper BEFORE the shutdown begins. The
+    // atexit(restart_on_exit) path can be skipped entirely when teardown never
+    // reaches atexit (for example the 10s shutdown watchdog raising SIGTRAP),
+    // which previously left the host down with no relaunch at all. An armed
+    // helper is an independent process that waits on our PID via kqueue and
+    // relaunches via open(1), regardless of how this process exits.
+    bool arm_detached_relaunch(std::string &out_detail) {
+      if (is_loginwindow_session()) {
+        out_detail = "LoginWindow session; in-place re-exec is used instead.";
+        return false;
+      }
+      char executable[2048];
+      uint32_t size = sizeof(executable);
+      if (_NSGetExecutablePath(executable, &size) < 0) {
+        out_detail = "NSGetExecutablePath() failed.";
+        return false;
+      }
       std::error_code ec;
       const fs::path canon_exec = fs::weakly_canonical(fs::path {executable}, ec);
       const fs::path exe_path = (!ec && !canon_exec.empty()) ? canon_exec : fs::path {executable};
@@ -2494,18 +2497,44 @@ namespace platf {
         target_path,
         forwarded_args
       );
-      std::string detail;
-      if (spawn_detached_updater_and_wait_armed(helper_args, detail)) {
-        return;
-      }
-      BOOST_LOG(warning) << "Out-of-process relaunch helper failed ("sv << detail << "); falling back to in-place exec"sv;
+      return spawn_detached_updater_and_wait_armed(helper_args, out_detail);
     }
+  }  // namespace
+
+  void restart_on_exit() {
+    char executable[2048];
+    uint32_t size = sizeof(executable);
+    if (_NSGetExecutablePath(executable, &size) < 0) {
+      BOOST_LOG(fatal) << "NSGetExecutablePath() failed (required buffer size: "sv << size << ')';
+      return;
+    }
+
+    // In normal user Aqua sessions, re-executing in place via POSIX_SPAWN_SETEXEC keeps the
+    // same PID without a NOTE_EXIT event, leaving WindowServer / ControlCenter with a stale
+    // blank NSStatusItem slot. Wait for full process exit in a detached --macos-relaunch
+    // helper instead, falling back to in-place exec for LoginWindow or spawn failure.
+    // The helper is normally armed earlier by restart(); this is the atexit fallback only.
+    std::string detail;
+    if (arm_detached_relaunch(detail)) {
+      return;
+    }
+    BOOST_LOG(warning) << "Out-of-process relaunch helper failed ("sv << detail << "); falling back to in-place exec"sv;
 
     reexec_in_place(executable);
   }
 
   void restart() {
-    // Gracefully clean up and restart ourselves instead of exiting
+    // Gracefully clean up and restart ourselves instead of exiting.
+    // Arm the detached relaunch helper before shutdown starts; on success do
+    // NOT register atexit(restart_on_exit), otherwise a second helper would
+    // be spawned at atexit and both would race to relaunch the host.
+    std::string detail;
+    if (arm_detached_relaunch(detail)) {
+      BOOST_LOG(info) << "Restart armed out-of-process relaunch helper before shutdown."sv;
+      lifetime::exit_sunshine(0, true);
+      return;
+    }
+    BOOST_LOG(warning) << "Restart relaunch helper failed ("sv << detail << "); using atexit fallback"sv;
     static std::atomic<bool> restart_registered {false};
     if (!restart_registered.exchange(true, std::memory_order_acq_rel)) {
       atexit(restart_on_exit);

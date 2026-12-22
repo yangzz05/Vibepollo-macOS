@@ -27,6 +27,13 @@ namespace remote_session {
     };
     std::mutex terminate_confirmation_mutex;
     std::unordered_map<std::string, terminate_confirmation_t> terminate_confirmations;
+    // Host restart confirmation is kept separate so Terminate's clears and
+    // generation/app-id checks can never arm or consume a restart prompt.
+    struct restart_confirmation_t {
+      std::chrono::steady_clock::time_point expires_at {};
+    };
+    std::mutex restart_confirmation_mutex;
+    std::unordered_map<std::string, restart_confirmation_t> restart_confirmations;
     struct app_replacement_confirmation_t {
       std::uint64_t generation {};
       std::int32_t requested_app_id {};
@@ -61,6 +68,7 @@ namespace remote_session {
       control_identity_t {control_e::monitor, monitor_id, secondary_monitor_id, 2147483605, "9a1c5a25-58fe-40e0-b9aa-7d3f00000005"},
       control_identity_t {control_e::input, input_id, secondary_input_id, 2147483606, "9a1c5a25-58fe-40e0-b9aa-7d3f00000006"},
       control_identity_t {control_e::running_game, running_game_id, 0, 0, "9a1c5a25-58fe-40e0-b9aa-7d3f00000007"},
+      control_identity_t {control_e::restart, restart_id, 0, 2147483607, "9a1c5a25-58fe-40e0-b9aa-7d3f00000008"},
     };
 
     bool configured_identity(const std::int32_t id, const std::vector<app_t> &configured) {
@@ -90,7 +98,7 @@ namespace remote_session {
   bool reserved_name(const std::string_view name) {
     const auto first_visible = name.find_first_not_of(" \t\r\n");
     const auto visible_name = first_visible == std::string_view::npos ? std::string_view {} : name.substr(first_visible);
-    return equal_folded(visible_name, "Remote Input") || equal_folded(visible_name, "Remote Monitor") || equal_folded(visible_name, "Virtual Display") || equal_folded(visible_name, "Terminate");
+    return equal_folded(visible_name, "Remote Input") || equal_folded(visible_name, "Remote Monitor") || equal_folded(visible_name, "Virtual Display") || equal_folded(visible_name, "Terminate") || equal_folded(visible_name, "Restart Vibepollo");
   }
 
   control_e identify(const std::int32_t id, const std::string_view uuid) {
@@ -144,7 +152,7 @@ namespace remote_session {
 
   std::string synthetic_uuid(const control_e control) {
     const auto suffix = static_cast<unsigned>(control);
-    return suffix >= 1 && suffix <= 7 ? "9a1c5a25-58fe-40e0-b9aa-7d3f0000000" + std::to_string(suffix) : std::string {};
+    return suffix >= 1 && suffix <= 8 ? "9a1c5a25-58fe-40e0-b9aa-7d3f0000000" + std::to_string(suffix) : std::string {};
   }
 
   app_t synthetic(const control_e control) {
@@ -155,6 +163,7 @@ namespace remote_session {
       case control_e::terminate: return {terminate_id, synthetic_uuid(control), "Terminate", true};
       case control_e::monitor: return {monitor_id, synthetic_uuid(control), "Remote Monitor", true};
       case control_e::input: return {input_id, synthetic_uuid(control), "Remote Input", true};
+      case control_e::restart: return {restart_id, synthetic_uuid(control), "Restart Vibepollo", true};
       default: return {};
     }
   }
@@ -264,6 +273,7 @@ namespace remote_session {
       case control_e::terminate: return "terminate.png";
       case control_e::monitor: return "remote-monitor.png";
       case control_e::input: return "remote-input.png";
+      case control_e::restart: return "restart.png";
       default: return std::nullopt;
     }
   }
@@ -316,6 +326,7 @@ namespace remote_session {
       result.catalogue = std::move(visible_configured);
       result.catalogue.push_back(synthetic(control_e::input));
       result.catalogue.push_back(synthetic(control_e::monitor));
+      result.catalogue.push_back(synthetic(control_e::restart));
       return result;
     }
     if (owns_game(caller, game)) {
@@ -324,6 +335,7 @@ namespace remote_session {
       result.catalogue = visible_configured;
       result.catalogue.push_back(synthetic(control_e::input));
       result.catalogue.push_back(synthetic(control_e::monitor));
+      result.catalogue.push_back(synthetic(control_e::restart));
       return result;
     }
     if (game.running) {
@@ -339,11 +351,13 @@ namespace remote_session {
       result.catalogue.insert(result.catalogue.end(), visible_configured.begin(), visible_configured.end());
       result.catalogue.push_back(prioritized_secondary_control(control_e::input));
       result.catalogue.push_back(prioritized_secondary_control(control_e::monitor));
+      result.catalogue.push_back(synthetic(control_e::restart));
       return result;
     }
     result.catalogue = visible_configured;
     result.catalogue.push_back(synthetic(control_e::input));
     result.catalogue.push_back(synthetic(control_e::monitor));
+    result.catalogue.push_back(synthetic(control_e::restart));
     return result;
   }
 
@@ -379,6 +393,12 @@ namespace remote_session {
         result.permission = permission_e::terminate;
         result.allowed = caller.may_terminate && game.running;
         result.terminate = result.allowed;
+        break;
+      case control_e::restart:
+        // Host action, not a game teardown: allowed even with no running app,
+        // and deliberately does not set terminate/resume/already_complete.
+        result.permission = permission_e::launch;
+        result.allowed = caller.may_launch;
         break;
       case control_e::disconnect_monitor:
         result.permission = permission_e::terminate;
@@ -421,6 +441,7 @@ namespace remote_session {
       case control_e::disconnect_monitor: return control_completion_t {410, "Remote Monitor disconnected successfully."};
       case control_e::disconnect_input: return control_completion_t {410, "Remote Input disconnected successfully."};
       case control_e::terminate: return control_completion_t {410, "Active stream terminated. Remote Monitor and Remote Input remain connected."};
+      case control_e::restart: return control_completion_t {410, "Vibepollo is restarting. The host will be available again shortly."};
       default: return std::nullopt;
     }
   }
@@ -460,6 +481,33 @@ namespace remote_session {
   void clear_termination_confirmation(const std::string_view client_uuid) {
     std::lock_guard lock {terminate_confirmation_mutex};
     terminate_confirmations.erase(std::string {client_uuid});
+  }
+
+  restart_confirmation_e arm_or_confirm_restart(
+    const std::string_view client_uuid,
+    const std::chrono::steady_clock::time_point now
+  ) {
+    std::lock_guard lock {restart_confirmation_mutex};
+    const auto it = restart_confirmations.find(std::string {client_uuid});
+    if (it != restart_confirmations.end()) {
+      const auto pending = it->second;
+      restart_confirmations.erase(it);
+      if (pending.expires_at > now) return restart_confirmation_e::confirmed;
+    }
+    restart_confirmations.insert_or_assign(
+      std::string {client_uuid},
+      restart_confirmation_t {now + terminate_confirmation_window}
+    );
+    return restart_confirmation_e::prompt;
+  }
+
+  std::string_view restart_confirmation_message() {
+    return "This will restart Vibepollo and end any active stream. Launch Restart Vibepollo again within 60 seconds to confirm this was intentional.";
+  }
+
+  void clear_restart_confirmation(const std::string_view client_uuid) {
+    std::lock_guard lock {restart_confirmation_mutex};
+    restart_confirmations.erase(std::string {client_uuid});
   }
 
   app_replacement_confirmation_e arm_or_confirm_app_replacement(

@@ -24,6 +24,9 @@ namespace remote_session {
   inline constexpr std::int32_t monitor_id = 2147483505;
   inline constexpr std::int32_t input_id = 2147483506;
   inline constexpr std::int32_t running_game_id = 2147483507;
+  // Host restart control. Kept after running_game so synthetic_uuid()'s
+  // enum-derived suffix stays stable for every existing control.
+  inline constexpr std::int32_t restart_id = 2147483508;
   // Distinct identities prevent Moonlight from renaming cached primary tiles.
   inline constexpr std::int32_t secondary_resume_id = 2147483511;
   inline constexpr std::int32_t secondary_terminate_id = 2147483514;
@@ -32,7 +35,7 @@ namespace remote_session {
   inline constexpr std::size_t max_client_vdds = virtual_display_capacity::max_clients;
 
   enum class role_e : std::uint8_t { none, input, monitor, game };
-  enum class control_e : std::uint8_t { none, resume, disconnect_monitor, disconnect_input, terminate, monitor, input, running_game };
+  enum class control_e : std::uint8_t { none, resume, disconnect_monitor, disconnect_input, terminate, monitor, input, running_game, restart };
   enum class permission_e : std::uint8_t { view, launch, terminate };
 
   struct app_t {
@@ -121,6 +124,7 @@ namespace remote_session {
 
   enum class terminate_confirmation_e : std::uint8_t { prompt, confirmed };
   enum class app_replacement_confirmation_e : std::uint8_t { prompt, confirmed };
+  enum class restart_confirmation_e : std::uint8_t { prompt, confirmed };
 
   [[nodiscard]] bool requires_termination_confirmation(bool terminate_on_first_request, bool caller_owns_active_game);
 
@@ -132,6 +136,16 @@ namespace remote_session {
   );
   [[nodiscard]] std::string_view termination_confirmation_message();
   void clear_termination_confirmation(std::string_view client_uuid);
+
+  // Unconditional 60-second guard for the host restart control. Unlike
+  // Terminate, it is keyed only by client UUID: no game generation/app id and
+  // no active-game-owner exemption, so every client always sees the prompt.
+  [[nodiscard]] restart_confirmation_e arm_or_confirm_restart(
+    std::string_view client_uuid,
+    std::chrono::steady_clock::time_point now = std::chrono::steady_clock::now()
+  );
+  [[nodiscard]] std::string_view restart_confirmation_message();
+  void clear_restart_confirmation(std::string_view client_uuid);
 
   [[nodiscard]] app_replacement_confirmation_e arm_or_confirm_app_replacement(
     std::string_view client_uuid,
